@@ -1,0 +1,140 @@
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { DictionaryEntry, EntrySnapshot, ValidationError } from "./model.js";
+
+export const EntrySchema = z.object({
+  word: z.string().min(2).max(40),
+  translation: z.string().min(1),
+  category: z.enum(["ponies", "magic", "elements", "places", "daily"]),
+  example: z.string().default(""),
+  reviewCount: z.number().int().nonnegative().default(0),
+  correctCount: z.number().int().nonnegative().default(0)
+});
+
+export const DictionaryFileSchema = z.array(EntrySchema);
+
+export interface IDictionaryStorage {
+  load(): Promise<DictionaryEntry[]>;
+  save(entries: DictionaryEntry[]): Promise<void>;
+}
+
+const INITIAL_PONY_WORDS: EntrySnapshot[] = [
+  {
+    word: "friendship",
+    translation: "дружба",
+    category: "elements",
+    example: "Friendship is the greatest magic of Equestria.",
+    reviewCount: 0,
+    correctCount: 0
+  },
+  {
+    word: "alicorn",
+    translation: "алікорн",
+    category: "magic",
+    example: "Princess Celestia is a wise alicorn who raises the sun.",
+    reviewCount: 0,
+    correctCount: 0
+  },
+  {
+    word: "pegasus",
+    translation: "пегас",
+    category: "ponies",
+    example: "Rainbow Dash is a brave pegasus in Cloudsdale.",
+    reviewCount: 0,
+    correctCount: 0
+  },
+  {
+    word: "canterlot",
+    translation: "Кантерлот",
+    category: "places",
+    example: "The Royal Canterlot Castle shines upon the mountain.",
+    reviewCount: 0,
+    correctCount: 0
+  },
+  {
+    word: "apple-bucking",
+    translation: "збивання яблук",
+    category: "daily",
+    example: "Applejack spends her morning apple-bucking at Sweet Apple Acres.",
+    reviewCount: 0,
+    correctCount: 0
+  },
+  {
+    word: "sonic-rainboom",
+    translation: "звуковий райдужний удар",
+    category: "magic",
+    example: "Only the fastest flyer can perform a sonic-rainboom.",
+    reviewCount: 0,
+    correctCount: 0
+  },
+  {
+    word: "loyalty",
+    translation: "вірність",
+    category: "elements",
+    example: "Loyalty is the element represented by Rainbow Dash.",
+    reviewCount: 0,
+    correctCount: 0
+  }
+];
+export class JsonFileStorage implements IDictionaryStorage {
+  readonly #filePath: string;
+
+  constructor(filePath: string = "./data/dictionary.json") {
+    this.#filePath = filePath;
+  }
+
+  public async load(): Promise<DictionaryEntry[]> {
+    try {
+      await fs.access(this.#filePath);
+    } catch {
+      const initial = INITIAL_PONY_WORDS.map(DictionaryEntry.fromSnapshot);
+      await this.save(initial);
+
+      return initial;
+    }
+
+    try {
+      const content = await fs.readFile(this.#filePath, "utf-8");
+      const rawJson = JSON.parse(content);
+      const validated = DictionaryFileSchema.parse(rawJson);
+      return validated.map((item) =>
+        DictionaryEntry.fromSnapshot({
+          word: item.word,
+          translation: item.translation,
+          category: item.category,
+          example: item.example,
+          reviewCount: item.reviewCount,
+          correctCount: item.correctCount
+        })
+      );
+    } catch (err) {
+      throw new ValidationError(`Помилка читання файлу словника: ${(err as Error).message}`);
+    }
+  }
+
+  public async save(entries: DictionaryEntry[]): Promise<void> {
+    const dir = path.dirname(this.#filePath);
+    await fs.mkdir(dir, { recursive: true });
+
+    const snapshots = entries.map((e) => e.toSnapshot());
+    const validated = DictionaryFileSchema.parse(snapshots);
+    await fs.writeFile(this.#filePath, JSON.stringify(validated, null, 2), "utf-8");
+  }
+}
+
+export class MemoryStorage implements IDictionaryStorage {
+  #items: EntrySnapshot[] = [];
+
+  constructor(initial: EntrySnapshot[] = INITIAL_PONY_WORDS) {
+    this.#items = JSON.parse(JSON.stringify(initial));
+  }
+
+  public async load(): Promise<DictionaryEntry[]> {
+    return this.#items.map(DictionaryEntry.fromSnapshot);
+  }
+
+  public async save(entries: DictionaryEntry[]): Promise<void> {
+    this.#items = entries.map((e) => e.toSnapshot());
+  }
+}
