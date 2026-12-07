@@ -1,7 +1,18 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
 import { z } from "zod";
-import { DictionaryEntry, EntrySnapshot, ValidationError } from "./model.js";
+import * as fs from "node:fs/promises";
+import * as path from "node:path";
+
+import {
+  DictionaryEntry,
+  WordText,
+  ValidationError,
+  DuplicateWordError
+} from "./model.js";
+
+import type {
+  PonyCategory,
+  EntrySnapshot
+} from "./model.js";
 
 export const EntrySchema = z.object({
   word: z.string().min(2).max(40),
@@ -136,5 +147,58 @@ export class MemoryStorage implements IDictionaryStorage {
 
   public async save(entries: DictionaryEntry[]): Promise<void> {
     this.#items = entries.map((e) => e.toSnapshot());
+  }
+}
+export class DictionaryService {
+  readonly #storage: IDictionaryStorage;
+  #cache: DictionaryEntry[] | null = null;
+
+  constructor(storage: IDictionaryStorage) {
+    this.#storage = storage;
+  }
+
+  async #ensureLoaded(): Promise<DictionaryEntry[]> {
+    if (!this.#cache) {
+      this.#cache = await this.#storage.load();
+    }
+    return this.#cache;
+  }
+
+  public async getAllWords(category?: PonyCategory): Promise<readonly DictionaryEntry[]> {
+    const list = await this.#ensureLoaded();
+    if (!category) return list;
+    return list.filter((e) => e.category === category);
+  }
+
+  public async addWord(
+    rawWord: string,
+    translation: string,
+    category: PonyCategory,
+    example: string = ""
+  ): Promise<DictionaryEntry> {
+    const word = WordText.parse(rawWord);
+    const list = await this.#ensureLoaded();
+
+    if (list.some((e) => e.word.equals(word))) {
+      throw new DuplicateWordError(word.value);
+    }
+
+    const newEntry = new DictionaryEntry(word, translation, category, example);
+    list.push(newEntry);
+    await this.#storage.save(list);
+    return newEntry;
+  }
+
+  public async findWords(query: string): Promise<readonly DictionaryEntry[]> {
+    const q = query.trim().toLowerCase();
+    if (!q) return [];
+    const list = await this.#ensureLoaded();
+
+    return list.filter(
+      (e) =>
+        e.word.value.toLowerCase().includes(q) ||
+        e.translation.toLowerCase().includes(q) ||
+        e.example.toLowerCase().includes(q)
+    );
   }
 }
