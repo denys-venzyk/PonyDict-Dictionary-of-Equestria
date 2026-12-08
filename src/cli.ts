@@ -106,5 +106,54 @@ export class CLI {
       }
     }
   }
+
+  async #handleList(category?: PonyCategory): Promise<void> {
+    const words = await this.#service.getAllWords(category);
+    console.log(`\n${ui.bold(`СЛОВА В СЛОВНИКУ ${category ? `[Категорія: ${category}]` : ""}:`)}`);
+    console.log("─".repeat(65));
+
+    if (words.length === 0) {
+      console.log(ui.dim("Слів не знайдено."));
+    } else {
+      words.forEach((entry, idx) => {
+        const status = entry.isMastered() ? ui.green("[Вивчено ⭐]") : ui.dim("[В процесі]");
+        console.log(
+          `${idx + 1}. ${ui.boldCyan(entry.word.value.padEnd(16))} ─ ${entry.translation.padEnd(20)} (${entry.category}) ${status}`
+        );
+        console.log(`   ${ui.dim("Приклад:")} "${entry.example}"`);
+      });
+    }
+    console.log("─".repeat(65));
+  }
+
+  async #handleAdd(args: string[]): Promise<void> {
+    if (args.length < 3) {
+      console.log(ui.yellow("Використання: add <слово> <переклад> <категорія> [приклад...]"));
+      console.log(`Доступні категорії: ${VALID_CATEGORIES.join(", ")}`);
+      return;
+    }
+
+    const [word, translation, category, ...rest] = args;
+    const example = rest.join(" ");
+
+    const entry = await this.#service.addWord(word, translation, category as PonyCategory, example);
+    console.log(`\n${ui.green(`✨ Успішно додано слово '${entry.word.value}' [${entry.translation}]!`)}`);
+  }
+
+  async #handleFind(query: string): Promise<void> {
+    if (!query) {
+      console.log(ui.yellow("Вкажіть рядок для пошуку: find <текст>"));
+      return;
+    }
+
+    const results = await this.#service.findWords(query);
+    console.log(`\n${ui.bold(`РЕЗУЛЬТАТИ ПОШУКУ ДЛЯ '${query}':`)} (${results.length} знайдено)`);
+    console.log("─".repeat(65));
+    results.forEach((entry) => {
+      console.log(`• ${ui.cyan(entry.word.value)} ─ ${entry.translation} (${ui.yellow(entry.category)})`);
+      console.log(`  "${entry.example}"`);
+    });
+    console.log("─".repeat(65));
+  }
   
 }
