@@ -5,13 +5,12 @@ import * as path from "node:path";
 import {
   DictionaryEntry,
   WordText,
-  ValidationError,
-  DuplicateWordError
-} from "./model.js";
-
-import type {
   PonyCategory,
-  EntrySnapshot
+  EntrySnapshot,
+  ValidationError,
+  NotFoundError,
+  DuplicateWordError,
+  VALID_CATEGORIES
 } from "./model.js";
 
 export const EntrySchema = z.object({
@@ -200,5 +199,67 @@ export class DictionaryService {
         e.translation.toLowerCase().includes(q) ||
         e.example.toLowerCase().includes(q)
     );
+  }
+
+  public async getQuizQuestion(): Promise<{
+    word: DictionaryEntry;
+    options: string[];
+    correctIndex: number;
+  }> {
+    const list = await this.#ensureLoaded();
+    if (list.length < 2) {
+      throw new ValidationError("Для вікторини потрібно хоча б 2 слова в словнику.");
+    }
+
+    const target = list[Math.floor(Math.random() * list.length)];
+
+    const otherTranslations = list
+      .filter((e) => !e.word.equals(target.word))
+      .map((e) => e.translation);
+
+    const shuffledOthers = [...otherTranslations].sort(() => 0.5 - Math.random()).slice(0, 3);
+    const options = [target.translation, ...shuffledOthers].sort(() => 0.5 - Math.random());
+    const correctIndex = options.indexOf(target.translation);
+
+    return { word: target, options, correctIndex };
+  }
+
+  public async submitQuizAnswer(wordStr: string, isCorrect: boolean): Promise<DictionaryEntry> {
+    const list = await this.#ensureLoaded();
+    const entry = list.find((e) => e.word.equals(wordStr));
+    if (!entry) {
+      throw new NotFoundError(wordStr);
+    }
+
+    entry.recordAnswer(isCorrect);
+    await this.#storage.save(list);
+    return entry;
+  }
+
+  public async getStats(): Promise<{
+    total: number;
+    mastered: number;
+    byCategory: Record<string, number>;
+  }> {
+    const list = await this.#ensureLoaded();
+    const byCategory: Record<string, number> = {};
+
+    for (const cat of VALID_CATEGORIES) {
+      byCategory[cat] = 0;
+    }
+
+    let mastered = 0;
+    for (const e of list) {
+      byCategory[e.category] = (byCategory[e.category] || 0) + 1;
+      if (e.isMastered()) {
+        mastered += 1;
+      }
+    }
+
+    return {
+      total: list.length,
+      mastered,
+      byCategory
+    };
   }
 }
