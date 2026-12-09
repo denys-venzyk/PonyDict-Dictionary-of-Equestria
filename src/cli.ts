@@ -155,5 +155,58 @@ export class CLI {
     });
     console.log("─".repeat(65));
   }
-  
+
+  async #handleQuiz(rl?: Interface): Promise<void> {
+    if (!rl) {
+      console.log(ui.yellow("Квіз доступний в інтерактивному режимі (запустіть без аргументів)."));
+      return;
+    }
+
+    const q = await this.#service.getQuizQuestion();
+    console.log(`\n${ui.boldYellow("🎯 ТРЕНАЖЕР: Який правильний переклад слова?")}`);
+    console.log(`Слово: ${ui.boldCyan(q.word.word.value)} (Категорія: ${q.word.category})`);
+    console.log(`Приклад: "${ui.dim(q.word.example)}"\n`);
+
+    q.options.forEach((opt, i) => {
+      console.log(`  ${ui.bold(i + 1)}. ${opt}`);
+    });
+
+    const answerStr = await rl.question("\nВаша відповідь (введіть номер 1..4): ");
+    const chosenIndex = parseInt(answerStr.trim(), 10) - 1;
+
+    const isCorrect = chosenIndex === q.correctIndex;
+    await this.#service.submitQuizAnswer(q.word.word.value, isCorrect);
+
+    if (isCorrect) {
+      console.log(`${ui.green("🎉 Правильно! Магія дружби міцнішає!")}\n`);
+    } else {
+      console.log(`${ui.red(`❌ Неправильно. Правильна відповідь: ${q.options[q.correctIndex]}.`)}\n`);
+    }
+  }
+
+  async #handleStats(): Promise<void> {
+    const stats = await this.#service.getStats();
+    console.log(`\n${ui.bold("📊 СТАТИСТИКА СЛОВНИКА ЕКВЕСТРІЇ:")}`);
+    console.log("─".repeat(40));
+    console.log(`Загальна кількість слів: ${ui.cyan(stats.total)}`);
+    console.log(`Вивчених слів (майстер):  ${ui.green(stats.mastered)}`);
+    console.log("\nРозподіл за категоріями:");
+    for (const [cat, count] of Object.entries(stats.byCategory)) {
+      console.log(`  • ${cat.padEnd(12)}: ${count}`);
+    }
+    console.log("─".repeat(40));
+  }
+
+  #handleHelp(): void {
+    console.log(`\n${ui.bold("СПИСОК КОМАНД СЛОВНИКА:")}`);
+    console.log("─".repeat(65));
+    console.log(`  ${ui.cyan("list [категорія]")}      Показати слова (фільтр: ponies, magic...)`);
+    console.log(`  ${ui.cyan("add <w> <tr > <cat>")}   Додати нове слово до словника`);
+    console.log(`  ${ui.cyan("find <запит>")}          Пошук слова або перекладу`);
+    console.log(`  ${ui.cyan("quiz")}                  Пройти інтерактивний тест-вікторину`);
+    console.log(`  ${ui.cyan("stats")}                 Показати статистику вивчених слів`);
+    console.log(`  ${ui.cyan("help")}                  Показати цю довідку`);
+    console.log(`  ${ui.cyan("exit")}                  Вийти з програми`);
+    console.log("─".repeat(65));
+  }
 }
